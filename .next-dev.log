@@ -5,3 +5,7 @@
 Creating turbopack project { dir: 'C:\\Users\\User08\\testing-project', testMode: true }
 
  GET / 200 in 911ms (next.js: 650ms, application-code: 261ms)
+ GET / 200 in 151ms (next.js: 29ms, application-code: 122ms)
+ GET / 200 in 76ms (next.js: 8ms, application-code: 68ms)
+ GET / 200 in 66ms (next.js: 8ms, application-code: 59ms)
+ GET / 200 in 84ms (next.js: 7ms, application-code: 78ms)
