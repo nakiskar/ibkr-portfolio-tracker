@@ -1,0 +1,7 @@
+▲ Next.js 16.2.6 (Turbopack)
+- Local:         http://127.0.0.1:3000
+- Network:       http://127.0.0.1:3000
+✓ Ready in 2.7s
+Creating turbopack project { dir: 'C:\\Users\\User08\\testing-project', testMode: true }
+
+ GET / 200 in 911ms (next.js: 650ms, application-code: 261ms)
