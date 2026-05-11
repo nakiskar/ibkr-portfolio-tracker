@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Local System Test",
-  description: "A small interactive Next.js test page built locally.",
+  title: "IBKR Portfolio Desk",
+  description: "A local portfolio tracker interface for IBKR holdings.",
 };
 
 export default function RootLayout({
