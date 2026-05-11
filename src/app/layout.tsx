@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "IBKR Portfolio Desk",
-  description: "A local portfolio tracker interface for IBKR holdings.",
+  description: "A professional local sample portfolio analytics dashboard.",
 };
 
 export default function RootLayout({

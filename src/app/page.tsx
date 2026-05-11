@@ -1,65 +1,62 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 
-type Currency = "USD" | "EUR" | "GBP" | "CHF" | "CAD" | "AUD";
+type Currency = "USD" | "EUR" | "GBP" | "CHF";
 type AssetType = "Stock" | "ETF";
-type Tab =
-  | "Dashboard"
-  | "Holdings"
-  | "ETF Look-through Exposure"
-  | "News"
-  | "AI Portfolio Review";
+type Impact = "Positive" | "Neutral" | "Negative";
+type Tab = "Dashboard" | "Holdings" | "ETF Exposure" | "News" | "AI Review";
 
 type Holding = {
-  id: number;
   symbol: string;
   name: string;
   type: AssetType;
   quantity: number;
-  price: number;
+  averageCost: number;
+  marketPrice: number;
   currency: Currency;
   sector: string;
-  region: string;
+  country: string;
 };
 
-type EtfUnderlying = {
-  id: number;
+type EtfConstituent = {
   etfSymbol: string;
   symbol: string;
-  name: string;
+  company: string;
   sector: string;
+  country: string;
+  currency: Currency;
+  weight: number;
+};
+
+type HoldingRow = Holding & {
+  costBasisUsd: number;
+  marketValueUsd: number;
+  unrealizedGainUsd: number;
+  unrealizedGainPercent: number;
   weight: number;
 };
 
 type ExposureRow = {
+  company: string;
+  symbol: string;
+  directPercent: number;
+  etfPercent: number;
+  totalPercent: number;
   directValue: number;
   etfValue: number;
-  name: string;
+  sourceEtfs: string[];
   sector: string;
-  symbol: string;
-  totalPercent: number;
-  totalValue: number;
 };
 
-type HoldingRow = Holding & {
-  marketValueLocal: number;
-  marketValueUsd: number;
-};
-
-type ReviewSignal = {
-  action: "Buy watch" | "Hold" | "Trim watch";
-  reason: string;
+type NewsItem = {
   symbol: string;
-};
-
-type QuoteResult = {
-  currency: Currency;
-  exchange: string;
-  name: string;
-  price: number | null;
-  symbol: string;
-  type: AssetType;
+  title: string;
+  source: string;
+  date: string;
+  summary: string;
+  impact: Impact;
+  relatedTickers: string[];
 };
 
 const fxToUsd: Record<Currency, number> = {
@@ -67,412 +64,74 @@ const fxToUsd: Record<Currency, number> = {
   EUR: 1.08,
   GBP: 1.25,
   CHF: 1.1,
-  CAD: 0.73,
-  AUD: 0.66,
 };
 
-const starterHoldings: Holding[] = [
-  {
-    id: 1,
-    symbol: "GOOGL",
-    name: "Alphabet Class A",
-    type: "Stock",
-    quantity: 5,
-    price: 172.4,
-    currency: "USD",
-    sector: "Communication Services",
-    region: "United States",
-  },
-  {
-    id: 2,
-    symbol: "MSFT",
-    name: "Microsoft",
-    type: "Stock",
-    quantity: 10,
-    price: 418.1,
-    currency: "USD",
-    sector: "Technology",
-    region: "United States",
-  },
-  {
-    id: 3,
-    symbol: "NVDA",
-    name: "Nvidia",
-    type: "Stock",
-    quantity: 12,
-    price: 91.7,
-    currency: "USD",
-    sector: "Semiconductors",
-    region: "United States",
-  },
-  {
-    id: 4,
-    symbol: "VUAA",
-    name: "Vanguard S&P 500 UCITS ETF",
-    type: "ETF",
-    quantity: 95,
-    price: 98.35,
-    currency: "EUR",
-    sector: "Broad Market ETF",
-    region: "United States",
-  },
-  {
-    id: 5,
-    symbol: "IWDA",
-    name: "iShares Core MSCI World ETF",
-    type: "ETF",
-    quantity: 70,
-    price: 91.2,
-    currency: "EUR",
-    sector: "Global Equity ETF",
-    region: "Global",
-  },
+const holdings: Holding[] = [
+  { symbol: "MSFT", name: "Microsoft", type: "Stock", quantity: 12, averageCost: 338, marketPrice: 418, currency: "USD", sector: "Technology", country: "United States" },
+  { symbol: "GOOGL", name: "Alphabet Class A", type: "Stock", quantity: 14, averageCost: 128, marketPrice: 172, currency: "USD", sector: "Communication Services", country: "United States" },
+  { symbol: "NVDA", name: "Nvidia", type: "Stock", quantity: 22, averageCost: 54, marketPrice: 92, currency: "USD", sector: "Semiconductors", country: "United States" },
+  { symbol: "ASML", name: "ASML Holding", type: "Stock", quantity: 4, averageCost: 642, marketPrice: 842, currency: "EUR", sector: "Semiconductors", country: "Netherlands" },
+  { symbol: "V", name: "Visa", type: "Stock", quantity: 11, averageCost: 245, marketPrice: 276, currency: "USD", sector: "Financials", country: "United States" },
+  { symbol: "NESN", name: "Nestle", type: "Stock", quantity: 24, averageCost: 93, marketPrice: 88, currency: "CHF", sector: "Consumer Staples", country: "Switzerland" },
+  { symbol: "VUAA", name: "Vanguard S&P 500 UCITS ETF", type: "ETF", quantity: 115, averageCost: 82, marketPrice: 98.35, currency: "EUR", sector: "Broad Market", country: "United States" },
+  { symbol: "IWDA", name: "iShares Core MSCI World ETF", type: "ETF", quantity: 86, averageCost: 78, marketPrice: 91.2, currency: "EUR", sector: "Global Equity", country: "Global" },
+  { symbol: "EIMI", name: "iShares Core MSCI EM IMI ETF", type: "ETF", quantity: 180, averageCost: 28, marketPrice: 31.4, currency: "GBP", sector: "Emerging Markets", country: "Emerging Markets" },
+  { symbol: "IUIT", name: "iShares S&P 500 Information Technology ETF", type: "ETF", quantity: 34, averageCost: 25, marketPrice: 31.8, currency: "USD", sector: "Technology ETF", country: "United States" },
 ];
 
-const starterUnderlyings: EtfUnderlying[] = [
-  { id: 1, etfSymbol: "VUAA", symbol: "AAPL", name: "Apple", sector: "Technology", weight: 7.1 },
-  { id: 2, etfSymbol: "VUAA", symbol: "MSFT", name: "Microsoft", sector: "Technology", weight: 6.8 },
-  { id: 3, etfSymbol: "VUAA", symbol: "NVDA", name: "Nvidia", sector: "Semiconductors", weight: 5.6 },
-  { id: 4, etfSymbol: "VUAA", symbol: "GOOGL", name: "Alphabet", sector: "Communication Services", weight: 2.1 },
-  { id: 5, etfSymbol: "IWDA", symbol: "AAPL", name: "Apple", sector: "Technology", weight: 5.0 },
-  { id: 6, etfSymbol: "IWDA", symbol: "MSFT", name: "Microsoft", sector: "Technology", weight: 4.7 },
-  { id: 7, etfSymbol: "IWDA", symbol: "NVDA", name: "Nvidia", sector: "Semiconductors", weight: 4.1 },
-  { id: 8, etfSymbol: "IWDA", symbol: "GOOGL", name: "Alphabet", sector: "Communication Services", weight: 1.4 },
-  { id: 9, etfSymbol: "IWDA", symbol: "ASML", name: "ASML Holding", sector: "Semiconductors", weight: 0.7 },
+const etfConstituents: EtfConstituent[] = [
+  { etfSymbol: "VUAA", symbol: "MSFT", company: "Microsoft", sector: "Technology", country: "United States", currency: "USD", weight: 6.8 },
+  { etfSymbol: "VUAA", symbol: "AAPL", company: "Apple", sector: "Technology", country: "United States", currency: "USD", weight: 7.1 },
+  { etfSymbol: "VUAA", symbol: "NVDA", company: "Nvidia", sector: "Semiconductors", country: "United States", currency: "USD", weight: 5.6 },
+  { etfSymbol: "VUAA", symbol: "GOOGL", company: "Alphabet", sector: "Communication Services", country: "United States", currency: "USD", weight: 2.1 },
+  { etfSymbol: "VUAA", symbol: "AMZN", company: "Amazon", sector: "Consumer Discretionary", country: "United States", currency: "USD", weight: 3.8 },
+  { etfSymbol: "IWDA", symbol: "MSFT", company: "Microsoft", sector: "Technology", country: "United States", currency: "USD", weight: 4.7 },
+  { etfSymbol: "IWDA", symbol: "AAPL", company: "Apple", sector: "Technology", country: "United States", currency: "USD", weight: 5.0 },
+  { etfSymbol: "IWDA", symbol: "NVDA", company: "Nvidia", sector: "Semiconductors", country: "United States", currency: "USD", weight: 4.1 },
+  { etfSymbol: "IWDA", symbol: "ASML", company: "ASML Holding", sector: "Semiconductors", country: "Netherlands", currency: "EUR", weight: 0.7 },
+  { etfSymbol: "IWDA", symbol: "NESN", company: "Nestle", sector: "Consumer Staples", country: "Switzerland", currency: "CHF", weight: 0.6 },
+  { etfSymbol: "EIMI", symbol: "TSM", company: "Taiwan Semiconductor", sector: "Semiconductors", country: "Taiwan", currency: "USD", weight: 6.0 },
+  { etfSymbol: "EIMI", symbol: "TCEHY", company: "Tencent", sector: "Communication Services", country: "China", currency: "USD", weight: 3.8 },
+  { etfSymbol: "EIMI", symbol: "BABA", company: "Alibaba", sector: "Consumer Discretionary", country: "China", currency: "USD", weight: 2.3 },
+  { etfSymbol: "IUIT", symbol: "MSFT", company: "Microsoft", sector: "Technology", country: "United States", currency: "USD", weight: 17.5 },
+  { etfSymbol: "IUIT", symbol: "AAPL", company: "Apple", sector: "Technology", country: "United States", currency: "USD", weight: 15.8 },
+  { etfSymbol: "IUIT", symbol: "NVDA", company: "Nvidia", sector: "Semiconductors", country: "United States", currency: "USD", weight: 14.4 },
 ];
 
-const sampleNews = [
-  {
-    symbol: "GOOGL",
-    title: "Cloud growth and AI capex remain the main debate",
-    summary: "Watch whether infrastructure spending converts into durable revenue growth.",
-    impact: "Medium",
-  },
-  {
-    symbol: "MSFT",
-    title: "Enterprise AI demand supports software margins",
-    summary: "Microsoft can be material both as a direct holding and through broad ETFs.",
-    impact: "High",
-  },
-  {
-    symbol: "NVDA",
-    title: "AI chip expectations keep valuation sensitivity high",
-    summary: "Direct stock plus ETF ownership can create a larger effective position than expected.",
-    impact: "High",
-  },
-  {
-    symbol: "AAPL",
-    title: "Product cycle and services growth drive index exposure",
-    summary: "Apple may appear only through ETFs but can still be one of the largest exposures.",
-    impact: "Medium",
-  },
+const newsItems: NewsItem[] = [
+  { symbol: "MSFT", title: "Cloud demand remains resilient", source: "Market Desk", date: "2026-05-10", summary: "Enterprise cloud spending is still healthy, but investors continue to watch AI infrastructure costs.", impact: "Positive", relatedTickers: ["MSFT", "IUIT", "VUAA"] },
+  { symbol: "MSFT", title: "AI capex questions stay in focus", source: "Equity Brief", date: "2026-05-09", summary: "The market is asking how quickly AI investments translate into incremental revenue.", impact: "Neutral", relatedTickers: ["MSFT", "NVDA"] },
+  { symbol: "GOOGL", title: "Search and cloud margins drive sentiment", source: "Daily Markets", date: "2026-05-08", summary: "Alphabet remains sensitive to cloud growth, advertising demand, and AI competition narratives.", impact: "Neutral", relatedTickers: ["GOOGL", "VUAA"] },
+  { symbol: "NVDA", title: "Semiconductor expectations remain elevated", source: "Tech Tape", date: "2026-05-10", summary: "Strong AI accelerator demand supports revenue, while valuation leaves less room for disappointment.", impact: "Positive", relatedTickers: ["NVDA", "ASML", "IUIT"] },
+  { symbol: "ASML", title: "Equipment cycle risk weighs on chip supply chain", source: "Europe Open", date: "2026-05-07", summary: "Orders remain cyclical, and export restrictions continue to shape investor expectations.", impact: "Negative", relatedTickers: ["ASML", "NVDA"] },
+  { symbol: "AAPL", title: "Services mix offsets hardware concerns", source: "Portfolio Wire", date: "2026-05-06", summary: "Apple is not directly owned here but is a top ETF look-through exposure.", impact: "Neutral", relatedTickers: ["AAPL", "VUAA", "IWDA", "IUIT"] },
 ];
 
-const tabs: Tab[] = [
-  "Dashboard",
-  "Holdings",
-  "ETF Look-through Exposure",
-  "News",
-  "AI Portfolio Review",
-];
+const tabs: Tab[] = ["Dashboard", "Holdings", "ETF Exposure", "News", "AI Review"];
 
-const holdingSeed = {
-  symbol: "",
-  name: "",
-  type: "Stock" as AssetType,
-  quantity: "",
-  price: "",
-  currency: "USD" as Currency,
-  sector: "",
-  region: "",
-};
-
-const underlyingSeed = {
-  etfSymbol: "VUAA",
-  symbol: "",
-  name: "",
-  sector: "",
-  weight: "",
-};
-
-const money = (value: number, currency: Currency = "USD") =>
-  new Intl.NumberFormat("en-US", {
-    currency,
-    maximumFractionDigits: 0,
-    style: "currency",
-  }).format(Number.isFinite(value) ? value : 0);
-
+const usd = (value: number) =>
+  new Intl.NumberFormat("en-US", { currency: "USD", maximumFractionDigits: 0, style: "currency" }).format(value);
 const pct = (value: number) => `${(Number.isFinite(value) ? value : 0).toFixed(1)}%`;
-
-const supportedCurrencies: Currency[] = ["USD", "EUR", "GBP", "CHF", "CAD", "AUD"];
-
-function normalizeCurrency(currency: string): Currency {
-  return supportedCurrencies.includes(currency as Currency) ? (currency as Currency) : "USD";
-}
-
-async function fetchQuotes(symbols: string[]): Promise<QuoteResult[]> {
-  const response = await fetch(`/api/quote?symbols=${symbols.map(encodeURIComponent).join(",")}`, {
-    cache: "no-store",
-  });
-
-  if (!response.ok) {
-    throw new Error("Quote lookup failed");
-  }
-
-  const data = (await response.json()) as {
-    quotes?: Array<Omit<QuoteResult, "currency"> & { currency: string }>;
-  };
-
-  return (data.quotes ?? []).map((quote) => ({
-    ...quote,
-    currency: normalizeCurrency(quote.currency),
-  }));
-}
 
 export default function Home() {
   const [activeTab, setActiveTab] = useState<Tab>("Dashboard");
-  const [holdings, setHoldings] = useState<Holding[]>(starterHoldings);
-  const [underlyings, setUnderlyings] = useState<EtfUnderlying[]>(starterUnderlyings);
-  const [holdingForm, setHoldingForm] = useState(holdingSeed);
-  const [underlyingForm, setUnderlyingForm] = useState(underlyingSeed);
-  const [reviewState, setReviewState] = useState<"idle" | "done">("idle");
-  const [hydrated, setHydrated] = useState(false);
-  const [quoteStatus, setQuoteStatus] = useState("");
+  const [holdingFilter, setHoldingFilter] = useState<"All" | AssetType>("All");
 
-  useEffect(() => {
-    window.setTimeout(() => {
-      const savedHoldings = window.localStorage.getItem("ibkr-holdings");
-      const savedUnderlyings = window.localStorage.getItem("ibkr-underlyings");
-
-      if (savedHoldings) setHoldings(JSON.parse(savedHoldings));
-      if (savedUnderlyings) setUnderlyings(JSON.parse(savedUnderlyings));
-      setHydrated(true);
-    }, 0);
-  }, []);
-
-  useEffect(() => {
-    if (!hydrated) return;
-    window.localStorage.setItem("ibkr-holdings", JSON.stringify(holdings));
-  }, [holdings, hydrated]);
-
-  useEffect(() => {
-    if (!hydrated) return;
-    window.localStorage.setItem("ibkr-underlyings", JSON.stringify(underlyings));
-  }, [underlyings, hydrated]);
-
-  const rows = useMemo<HoldingRow[]>(
-    () =>
-      holdings.map((holding) => ({
-        ...holding,
-        marketValueLocal: holding.quantity * holding.price,
-        marketValueUsd: holding.quantity * holding.price * fxToUsd[holding.currency],
-      })),
-    [holdings],
-  );
-
-  const totalValue = rows.reduce((sum, row) => sum + row.marketValueUsd, 0);
-  const stockValue = rows
-    .filter((row) => row.type === "Stock")
-    .reduce((sum, row) => sum + row.marketValueUsd, 0);
-  const etfValue = totalValue - stockValue;
-  const topHoldings = [...rows].sort((a, b) => b.marketValueUsd - a.marketValueUsd).slice(0, 5);
-  const etfs = rows.filter((row) => row.type === "ETF");
-
-  const exposureRows = useMemo<ExposureRow[]>(() => {
-    const exposure = new Map<string, Omit<ExposureRow, "totalPercent" | "totalValue">>();
-
-    rows.forEach((row) => {
-      if (row.type !== "Stock") return;
-      exposure.set(row.symbol, {
-        symbol: row.symbol,
-        name: row.name,
-        sector: row.sector,
-        directValue: row.marketValueUsd,
-        etfValue: 0,
-      });
-    });
-
-    etfs.forEach((etf) => {
-      underlyings
-        .filter((underlying) => underlying.etfSymbol === etf.symbol)
-        .forEach((underlying) => {
-          const current =
-            exposure.get(underlying.symbol) ??
-            {
-              symbol: underlying.symbol,
-              name: underlying.name,
-              sector: underlying.sector,
-              directValue: 0,
-              etfValue: 0,
-            };
-
-          current.etfValue += etf.marketValueUsd * (underlying.weight / 100);
-          exposure.set(underlying.symbol, current);
-        });
-    });
-
-    return Array.from(exposure.values())
-      .map((item) => ({
-        ...item,
-        totalValue: item.directValue + item.etfValue,
-        totalPercent: totalValue > 0 ? ((item.directValue + item.etfValue) / totalValue) * 100 : 0,
-      }))
-      .sort((a, b) => b.totalValue - a.totalValue);
-  }, [etfs, rows, totalValue, underlyings]);
-
-  const topExposure = exposureRows[0];
-  const concentrationRisk = !topExposure
-    ? "None"
-    : topExposure.totalPercent >= 15
-      ? "High"
-      : topExposure.totalPercent >= 10
-        ? "Moderate"
-        : "Controlled";
-
-  const reviewSignals = useMemo(
-    () => buildReviewSignals(exposureRows, stockValue, totalValue),
-    [exposureRows, stockValue, totalValue],
-  );
-
-  function addHolding(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const quantity = Number(holdingForm.quantity);
-    const price = Number(holdingForm.price);
-
-    if (!holdingForm.symbol || !holdingForm.name || quantity <= 0 || price <= 0) return;
-
-    setHoldings((current) => [
-      {
-        id: Date.now(),
-        symbol: holdingForm.symbol.toUpperCase(),
-        name: holdingForm.name,
-        type: holdingForm.type,
-        quantity,
-        price,
-        currency: holdingForm.currency,
-        sector: holdingForm.sector || "Unclassified",
-        region: holdingForm.region || "Unknown",
-      },
-      ...current,
-    ]);
-    setHoldingForm(holdingSeed);
-    setReviewState("idle");
-  }
-
-  function addUnderlying(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const weight = Number(underlyingForm.weight);
-
-    if (!underlyingForm.etfSymbol || !underlyingForm.symbol || !underlyingForm.name || weight <= 0) return;
-
-    setUnderlyings((current) => [
-      {
-        id: Date.now(),
-        etfSymbol: underlyingForm.etfSymbol.toUpperCase(),
-        symbol: underlyingForm.symbol.toUpperCase(),
-        name: underlyingForm.name,
-        sector: underlyingForm.sector || "Unclassified",
-        weight,
-      },
-      ...current,
-    ]);
-    setUnderlyingForm({ ...underlyingSeed, etfSymbol: underlyingForm.etfSymbol });
-    setReviewState("idle");
-  }
-
-  async function lookupTicker() {
-    if (!holdingForm.symbol.trim()) {
-      setQuoteStatus("Enter a ticker first.");
-      return;
-    }
-
-    setQuoteStatus("Looking up ticker...");
-
-    try {
-      const quote = await fetchQuotes([holdingForm.symbol]);
-
-      if (!quote.length || quote[0].price === null) {
-        setQuoteStatus("No live quote found for that ticker.");
-        return;
-      }
-
-      const match = quote[0];
-      const price = match.price;
-
-      if (price === null) return;
-
-      setHoldingForm((current) => ({
-        ...current,
-        currency: match.currency,
-        name: match.name,
-        price: String(price),
-        region: match.exchange,
-        symbol: match.symbol,
-        type: match.type,
-      }));
-      setQuoteStatus(`Matched ${match.symbol}: ${match.name} at ${money(price, match.currency)}.`);
-    } catch {
-      setQuoteStatus("Quote lookup failed. Check your connection or ticker symbol.");
-    }
-  }
-
-  async function refreshPrices() {
-    if (!holdings.length) return;
-    setQuoteStatus("Refreshing portfolio prices...");
-
-    try {
-      const quotes = await fetchQuotes(holdings.map((holding) => holding.symbol));
-      const quoteMap = new Map(quotes.map((quote) => [quote.symbol, quote]));
-
-      setHoldings((current) =>
-        current.map((holding) => {
-          const quote = quoteMap.get(holding.symbol);
-
-          if (!quote || quote.price === null) return holding;
-
-          return {
-            ...holding,
-            currency: quote.currency,
-            name: quote.name,
-            price: quote.price,
-            type: quote.type,
-          };
-        }),
-      );
-      setReviewState("idle");
-      setQuoteStatus(`Updated ${quotes.length} quote${quotes.length === 1 ? "" : "s"} from the web.`);
-    } catch {
-      setQuoteStatus("Could not refresh prices from the quote provider.");
-    }
-  }
+  const analytics = useMemo(() => buildAnalytics(), []);
 
   return (
-    <main className="min-h-screen bg-[#f3f1ea] text-[#151515]">
-      <div className="mx-auto flex min-h-screen w-full max-w-7xl flex-col px-4 py-5 sm:px-6 lg:px-8">
-        <header className="border-b border-neutral-300 pb-5">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-            <div>
-              <p className="text-sm font-bold uppercase tracking-[0.2em] text-[#42614a]">
-                IBKR Portfolio Desk
-              </p>
-              <h1 className="mt-2 text-3xl font-black tracking-normal sm:text-5xl">
-                Real portfolio command center
-              </h1>
-            </div>
-            <div className="grid grid-cols-2 gap-2 text-sm font-semibold sm:flex">
-              <Badge>{hydrated ? "Saved locally" : "Loading"}</Badge>
-              <Badge>Manual IBKR entry</Badge>
-              <Badge>ETF look-through</Badge>
-            </div>
+    <main className="min-h-screen bg-[#eef1f4] text-slate-950">
+      <div className="grid min-h-screen lg:grid-cols-[260px_1fr]">
+        <aside className="border-r border-slate-200 bg-[#101828] px-4 py-5 text-white">
+          <div className="rounded-lg border border-white/10 bg-white/5 p-4">
+            <p className="text-xs font-bold uppercase tracking-[0.18em] text-emerald-300">Private Portfolio</p>
+            <h1 className="mt-2 text-xl font-black">IBKR Analytics</h1>
           </div>
-
-          <nav className="mt-5 flex gap-2 overflow-x-auto">
+          <nav className="mt-6 grid gap-2">
             {tabs.map((tab) => (
               <button
-                className={`shrink-0 rounded-md border px-3 py-2 text-sm font-bold transition ${
-                  activeTab === tab
-                    ? "border-[#18233a] bg-[#18233a] text-white"
-                    : "border-neutral-300 bg-white text-neutral-600 hover:border-neutral-500"
+                className={`rounded-md px-3 py-2 text-left text-sm font-bold transition ${
+                  activeTab === tab ? "bg-emerald-400 text-slate-950" : "text-slate-300 hover:bg-white/10 hover:text-white"
                 }`}
                 key={tab}
                 onClick={() => setActiveTab(tab)}
@@ -482,539 +141,366 @@ export default function Home() {
               </button>
             ))}
           </nav>
-        </header>
+          <div className="mt-8 rounded-lg border border-white/10 p-4 text-sm text-slate-300">
+            <p className="font-bold text-white">Data mode</p>
+            <p className="mt-2 leading-6">Local sample data only. No IBKR, OpenAI, or live market API connected.</p>
+          </div>
+        </aside>
 
-        <section className="flex-1 py-5">
-          {activeTab === "Dashboard" && (
-            <Dashboard
-              concentrationRisk={concentrationRisk}
-              exposureRows={exposureRows}
-              stockValue={stockValue}
-              etfValue={etfValue}
-              topExposure={topExposure}
-              topHoldings={topHoldings}
-              totalValue={totalValue}
-            />
-          )}
-          {activeTab === "Holdings" && (
-            <Holdings
-              form={holdingForm}
-              rows={rows}
-              quoteStatus={quoteStatus}
-              totalValue={totalValue}
-              onAdd={addHolding}
-              onChange={setHoldingForm}
-              onLookupTicker={lookupTicker}
-              onRemove={(id) => setHoldings((current) => current.filter((row) => row.id !== id))}
-              onRefreshPrices={refreshPrices}
-            />
-          )}
-          {activeTab === "ETF Look-through Exposure" && (
-            <LookThrough
-              etfs={etfs}
-              exposureRows={exposureRows}
-              form={underlyingForm}
-              underlyings={underlyings}
-              onAdd={addUnderlying}
-              onChange={setUnderlyingForm}
-              onRemove={(id) => setUnderlyings((current) => current.filter((row) => row.id !== id))}
-            />
-          )}
-          {activeTab === "News" && <News exposureRows={exposureRows} rows={rows} />}
-          {activeTab === "AI Portfolio Review" && (
-            <AIReview
-              concentrationRisk={concentrationRisk}
-              exposureRows={exposureRows}
-              reviewSignals={reviewSignals}
-              reviewState={reviewState}
-              stockValue={stockValue}
-              totalValue={totalValue}
-              onAnalyze={() => setReviewState("done")}
-            />
-          )}
+        <section className="min-w-0">
+          <header className="border-b border-slate-200 bg-white px-5 py-4 sm:px-8">
+            <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+              <div>
+                <p className="text-sm font-bold text-slate-500">Portfolio name</p>
+                <h2 className="text-2xl font-black tracking-normal">Long-term Growth Portfolio</h2>
+              </div>
+              <div className="grid gap-2 text-sm font-bold sm:grid-cols-3">
+                <HeaderPill label="Last updated" value="May 11, 2026 10:45" />
+                <HeaderPill label="Base currency" value="USD" />
+                <HeaderPill label="Positions" value={`${holdings.length} holdings`} />
+              </div>
+            </div>
+          </header>
+
+          <div className="p-5 sm:p-8">
+            {activeTab === "Dashboard" && <Dashboard analytics={analytics} />}
+            {activeTab === "Holdings" && (
+              <HoldingsPage
+                filter={holdingFilter}
+                rows={analytics.holdingRows}
+                totalValue={analytics.totalValue}
+                onFilterChange={setHoldingFilter}
+              />
+            )}
+            {activeTab === "ETF Exposure" && <ExposurePage exposureRows={analytics.exposureRows} />}
+            {activeTab === "News" && <NewsPage exposureRows={analytics.exposureRows} />}
+            {activeTab === "AI Review" && <AIReviewPage analytics={analytics} />}
+          </div>
         </section>
       </div>
     </main>
   );
 }
 
-function Dashboard({
-  concentrationRisk,
-  etfValue,
-  exposureRows,
-  stockValue,
-  topExposure,
-  topHoldings,
-  totalValue,
-}: {
-  concentrationRisk: string;
-  etfValue: number;
-  exposureRows: ExposureRow[];
-  stockValue: number;
-  topExposure?: ExposureRow;
-  topHoldings: HoldingRow[];
-  totalValue: number;
-}) {
-  return (
-    <div className="grid gap-5">
-      <section className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-        <Metric label="Total portfolio value" note="Converted to USD" value={money(totalValue)} />
-        <Metric
-          label="Stock vs ETF"
-          note={`${pct((stockValue / totalValue) * 100)} stocks / ${pct((etfValue / totalValue) * 100)} ETFs`}
-          value={`${pct((etfValue / totalValue) * 100)} ETF`}
-        />
-        <Metric
-          label="Concentration risk"
-          note={topExposure ? `${topExposure.symbol} is ${pct(topExposure.totalPercent)} effective exposure` : "No exposure yet"}
-          tone={concentrationRisk === "High" ? "negative" : "neutral"}
-          value={concentrationRisk}
-        />
-        <Metric
-          label="Tracked company exposures"
-          note="Direct holdings plus ETF underlyings"
-          value={String(exposureRows.length)}
-        />
-      </section>
-
-      <section className="grid gap-5 xl:grid-cols-[1fr_420px]">
-        <Panel title="Top holdings">
-          <Table
-            headers={["Asset", "Type", "Market value", "Weight"]}
-            rows={topHoldings.map((row) => [
-              `${row.symbol} - ${row.name}`,
-              row.type,
-              money(row.marketValueUsd),
-              pct((row.marketValueUsd / totalValue) * 100),
-            ])}
-          />
-        </Panel>
-
-        <Panel title="Portfolio mix">
-          <div className="grid gap-4">
-            <Bar label="Stocks" percent={(stockValue / totalValue) * 100} value={money(stockValue)} />
-            <Bar label="ETFs" percent={(etfValue / totalValue) * 100} value={money(etfValue)} />
-          </div>
-        </Panel>
-      </section>
-
-      <Panel title="Company exposure including ETF look-through">
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {exposureRows.slice(0, 6).map((row) => (
-            <article className="rounded-md border border-neutral-200 bg-neutral-50 p-4" key={row.symbol}>
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="text-lg font-black">{row.symbol}</p>
-                  <p className="text-sm text-neutral-500">{row.name}</p>
-                </div>
-                <p className="text-right text-lg font-black tabular-nums">{pct(row.totalPercent)}</p>
-              </div>
-              <div className="mt-4 h-2 rounded bg-neutral-200">
-                <div className="h-2 rounded bg-[#4f6f52]" style={{ width: `${Math.min(row.totalPercent, 100)}%` }} />
-              </div>
-              <p className="mt-3 text-sm text-neutral-600">
-                Direct {money(row.directValue)} + ETF {money(row.etfValue)}
-              </p>
-            </article>
-          ))}
-        </div>
-      </Panel>
-    </div>
-  );
-}
-
-function Holdings({
-  form,
-  onAdd,
-  onChange,
-  onLookupTicker,
-  onRefreshPrices,
-  onRemove,
-  quoteStatus,
-  rows,
-  totalValue,
-}: {
-  form: typeof holdingSeed;
-  onAdd: (event: FormEvent<HTMLFormElement>) => void;
-  onChange: (form: typeof holdingSeed) => void;
-  onLookupTicker: () => void;
-  onRefreshPrices: () => void;
-  onRemove: (id: number) => void;
-  quoteStatus: string;
-  rows: HoldingRow[];
-  totalValue: number;
-}) {
-  return (
-    <div className="grid gap-5 xl:grid-cols-[1fr_360px]">
-      <Panel title="Your real holdings">
-        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-sm text-neutral-600">
-            Prices come from the quote lookup route. Refresh before reviewing.
-          </p>
-          <button
-            className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm font-black hover:border-[#18233a]"
-            onClick={onRefreshPrices}
-            type="button"
-          >
-            Refresh prices
-          </button>
-        </div>
-        <Table
-          headers={["Symbol", "Name", "Type", "Qty", "Price", "Currency", "Sector", "Value", "Weight", ""]}
-          rows={rows.map((row) => [
-            row.symbol,
-            row.name,
-            row.type,
-            row.quantity.toLocaleString("en-US"),
-            money(row.price, row.currency),
-            row.currency,
-            row.sector,
-            money(row.marketValueUsd),
-            pct((row.marketValueUsd / totalValue) * 100),
-            "remove",
-          ])}
-          renderCell={(cell, rowIndex, cellIndex) => {
-            const row = rows[rowIndex];
-            if (cellIndex === 9) {
-              return (
-                <button
-                  className="rounded border border-neutral-300 px-3 py-1.5 text-xs font-bold hover:border-[#b42318] hover:text-[#b42318]"
-                  onClick={() => onRemove(row.id)}
-                  type="button"
-                >
-                  Remove
-                </button>
-              );
-            }
-
-            return cell;
-          }}
-        />
-      </Panel>
-
-      <Panel title="Add stock or ETF">
-        <form className="grid gap-3" onSubmit={onAdd}>
-          <div className="grid grid-cols-[1fr_auto] items-end gap-3">
-            <Input label="Ticker" value={form.symbol} onChange={(value) => onChange({ ...form, symbol: value.toUpperCase() })} />
-            <button
-              className="h-10 rounded-md border border-neutral-300 px-3 text-sm font-black hover:border-[#18233a]"
-              onClick={onLookupTicker}
-              type="button"
-            >
-              Lookup
-            </button>
-          </div>
-          {quoteStatus ? <p className="rounded bg-neutral-100 p-3 text-sm text-neutral-700">{quoteStatus}</p> : null}
-          <ReadOnlyField label="Matched security" value={form.name || "Lookup ticker to identify company"} />
-          <div className="grid grid-cols-2 gap-3">
-            <ReadOnlyField label="Type" value={form.type} />
-            <ReadOnlyField label="Last price" value={form.price ? money(Number(form.price), form.currency) : "Lookup required"} />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <Input label="Quantity" type="number" value={form.quantity} onChange={(value) => onChange({ ...form, quantity: value })} />
-            <ReadOnlyField label="Currency" value={form.currency} />
-          </div>
-          <ReadOnlyField label="Exchange / region" value={form.region || "Lookup required"} />
-          <Input label="Sector" value={form.sector} onChange={(value) => onChange({ ...form, sector: value })} />
-          <button className="rounded-md bg-[#18233a] px-4 py-3 text-sm font-black text-white" type="submit">
-            Add to portfolio
-          </button>
-        </form>
-      </Panel>
-    </div>
-  );
-}
-
-function LookThrough({
-  etfs,
-  exposureRows,
-  form,
-  onAdd,
-  onChange,
-  onRemove,
-  underlyings,
-}: {
-  etfs: HoldingRow[];
-  exposureRows: ExposureRow[];
-  form: typeof underlyingSeed;
-  onAdd: (event: FormEvent<HTMLFormElement>) => void;
-  onChange: (form: typeof underlyingSeed) => void;
-  onRemove: (id: number) => void;
-  underlyings: EtfUnderlying[];
-}) {
-  return (
-    <div className="grid gap-5 xl:grid-cols-[1fr_380px]">
-      <Panel title="Effective company exposure">
-        <Table
-          headers={["Company", "Sector", "Direct", "ETF look-through", "Total", "Weight"]}
-          rows={exposureRows.map((row) => [
-            `${row.symbol} - ${row.name}`,
-            row.sector,
-            money(row.directValue),
-            money(row.etfValue),
-            money(row.totalValue),
-            pct(row.totalPercent),
-          ])}
-        />
-      </Panel>
-
-      <div className="grid content-start gap-5">
-        <Panel title="Add ETF underlying">
-          <form className="grid gap-3" onSubmit={onAdd}>
-            <label className="grid gap-1 text-sm font-bold">
-              ETF
-              <select
-                className="h-10 rounded border border-neutral-300 bg-white px-3"
-                onChange={(event) => onChange({ ...form, etfSymbol: event.target.value })}
-                value={form.etfSymbol}
-              >
-                {etfs.map((etf) => (
-                  <option key={etf.symbol}>{etf.symbol}</option>
-                ))}
-              </select>
-            </label>
-            <Input label="Underlying ticker" value={form.symbol} onChange={(value) => onChange({ ...form, symbol: value })} />
-            <Input label="Company name" value={form.name} onChange={(value) => onChange({ ...form, name: value })} />
-            <Input label="Sector" value={form.sector} onChange={(value) => onChange({ ...form, sector: value })} />
-            <Input label="ETF weight %" type="number" value={form.weight} onChange={(value) => onChange({ ...form, weight: value })} />
-            <button className="rounded-md bg-[#18233a] px-4 py-3 text-sm font-black text-white" type="submit">
-              Add underlying
-            </button>
-          </form>
-        </Panel>
-
-        <Panel title="Entered ETF underlyings">
-          <div className="grid gap-2 text-sm">
-            {underlyings.map((row) => (
-              <div className="rounded-md border border-neutral-200 p-3" key={row.id}>
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="font-black">
-                      {row.etfSymbol} / {row.symbol}
-                    </p>
-                    <p className="text-neutral-500">
-                      {row.name}, {pct(row.weight)}
-                    </p>
-                  </div>
-                  <button className="text-xs font-bold text-[#b42318]" onClick={() => onRemove(row.id)} type="button">
-                    Remove
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </Panel>
-      </div>
-    </div>
-  );
-}
-
-function News({ exposureRows, rows }: { exposureRows: ExposureRow[]; rows: HoldingRow[] }) {
-  const watchedSymbols = new Set([...exposureRows.slice(0, 10).map((row) => row.symbol), ...rows.map((row) => row.symbol)]);
-  const visibleNews = sampleNews.filter((item) => watchedSymbols.has(item.symbol));
-
-  return (
-    <div className="grid gap-5 xl:grid-cols-[1fr_360px]">
-      <Panel title="News for companies you own or indirectly own">
-        <div className="grid gap-3">
-          {visibleNews.map((item) => {
-            const exposure = exposureRows.find((row) => row.symbol === item.symbol);
-
-            return (
-              <article className="rounded-md border border-neutral-200 bg-neutral-50 p-4" key={item.symbol}>
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                  <div>
-                    <p className="text-sm font-bold text-[#42614a]">{item.symbol}</p>
-                    <h3 className="mt-1 text-lg font-black">{item.title}</h3>
-                  </div>
-                  <span className="w-fit rounded bg-white px-3 py-1 text-sm font-bold">{item.impact} impact</span>
-                </div>
-                <p className="mt-3 text-sm leading-6 text-neutral-600">{item.summary}</p>
-                <p className="mt-3 text-sm font-bold">
-                  Effective exposure: {exposure ? pct(exposure.totalPercent) : "direct holding only"}
-                </p>
-              </article>
-            );
-          })}
-        </div>
-      </Panel>
-
-      <Panel title="Next news integration">
-        <div className="grid gap-3 text-sm text-neutral-700">
-          <FilterPill label="Real source" value="Connect a market/news API later" />
-          <FilterPill label="Priority" value="Rank news by portfolio exposure" />
-          <FilterPill label="Scope" value="Direct stocks plus ETF look-through" />
-        </div>
-      </Panel>
-    </div>
-  );
-}
-
-function AIReview({
-  concentrationRisk,
-  exposureRows,
-  onAnalyze,
-  reviewSignals,
-  reviewState,
-  stockValue,
-  totalValue,
-}: {
-  concentrationRisk: string;
-  exposureRows: ExposureRow[];
-  onAnalyze: () => void;
-  reviewSignals: ReviewSignal[];
-  reviewState: "idle" | "done";
-  stockValue: number;
-  totalValue: number;
-}) {
-  return (
-    <div className="grid gap-5 xl:grid-cols-[420px_1fr]">
-      <Panel title="Run portfolio review">
-        <p className="text-sm leading-6 text-neutral-600">
-          This prototype gives rule-based portfolio feedback from your saved holdings and ETF underlyings. It is not
-          financial advice; real buy/sell decisions need live market data, your goals, tax context, and risk limits.
-        </p>
-        <button
-          className="mt-5 w-full rounded-md bg-[#18233a] px-4 py-3 text-sm font-black text-white transition hover:bg-[#263555]"
-          onClick={onAnalyze}
-          type="button"
-        >
-          Analyze portfolio again
-        </button>
-      </Panel>
-
-      <Panel title="Buy / hold / trim watchlist">
-        {reviewState === "idle" ? (
-          <div className="rounded-md border border-dashed border-neutral-300 p-6 text-sm text-neutral-600">
-            Click the analysis button to generate signals from your current saved portfolio.
-          </div>
-        ) : (
-          <div className="grid gap-4">
-            <ReviewItem
-              label="Portfolio summary"
-              text={`Single stocks are ${pct((stockValue / totalValue) * 100)} of the portfolio. Concentration risk is ${concentrationRisk.toLowerCase()}.`}
-            />
-            {reviewSignals.map((signal) => (
-              <ReviewItem
-                key={`${signal.symbol}-${signal.action}`}
-                label={`${signal.action}: ${signal.symbol}`}
-                text={signal.reason}
-              />
-            ))}
-            <ReviewItem
-              label="Next step"
-              text={`Before placing trades, set target weights for your top exposures: ${exposureRows
-                .slice(0, 3)
-                .map((row) => row.symbol)
-                .join(", ")}.`}
-            />
-          </div>
-        )}
-      </Panel>
-    </div>
-  );
-}
-
-function buildReviewSignals(exposures: ExposureRow[], stockValue: number, totalValue: number): ReviewSignal[] {
-  if (exposures.length === 0) return [];
-
-  const signals = exposures.slice(0, 8).map((row): ReviewSignal => {
-    if (row.totalPercent >= 15) {
-      return {
-        action: "Trim watch",
-        symbol: row.symbol,
-        reason: `${row.symbol} is ${pct(row.totalPercent)} of effective exposure after ETFs. Review whether this exceeds your target weight before buying more.`,
-      };
-    }
-
-    if (row.totalPercent < 2 && row.directValue > 0) {
-      return {
-        action: "Buy watch",
-        symbol: row.symbol,
-        reason: `${row.symbol} is a small direct position at ${pct(row.totalPercent)} effective exposure. If conviction remains high, it could be a candidate to add toward target weight.`,
-      };
-    }
+function buildAnalytics() {
+  const holdingRows: HoldingRow[] = holdings.map((holding) => {
+    const fx = fxToUsd[holding.currency];
+    const costBasisUsd = holding.quantity * holding.averageCost * fx;
+    const marketValueUsd = holding.quantity * holding.marketPrice * fx;
+    const unrealizedGainUsd = marketValueUsd - costBasisUsd;
 
     return {
-      action: "Hold",
-      symbol: row.symbol,
-      reason: `${row.symbol} is ${pct(row.totalPercent)} of effective exposure. No rule-based action is triggered; monitor news and valuation.`,
+      ...holding,
+      costBasisUsd,
+      marketValueUsd,
+      unrealizedGainUsd,
+      unrealizedGainPercent: costBasisUsd > 0 ? (unrealizedGainUsd / costBasisUsd) * 100 : 0,
+      weight: 0,
     };
   });
 
-  if (stockValue / totalValue > 0.7) {
-    signals.unshift({
-      action: "Trim watch",
-      symbol: "Single-stock bucket",
-      reason: "Single stocks are above 70% of the portfolio. Consider whether ETFs should carry more of the diversification load.",
-    });
-  }
+  const totalValue = holdingRows.reduce((sum, row) => sum + row.marketValueUsd, 0);
+  const totalCost = holdingRows.reduce((sum, row) => sum + row.costBasisUsd, 0);
+  holdingRows.forEach((row) => {
+    row.weight = totalValue > 0 ? (row.marketValueUsd / totalValue) * 100 : 0;
+  });
 
-  return signals.slice(0, 6);
+  const exposureRows = buildExposureRows(holdingRows, totalValue);
+  const stockValue = holdingRows
+    .filter((row) => row.type === "Stock")
+    .reduce((sum, row) => sum + row.marketValueUsd, 0);
+  const etfValue = totalValue - stockValue;
+
+  return {
+    currencyAllocation: allocationBy(holdingRows, "currency", totalValue),
+    dailyChange: 842,
+    dailyChangePercent: 0.9,
+    etfValue,
+    exposureRows,
+    geographyAllocation: allocationBy(holdingRows, "country", totalValue),
+    holdingRows,
+    sectorAllocation: allocationBy(holdingRows, "sector", totalValue),
+    stockValue,
+    topHoldings: [...holdingRows].sort((a, b) => b.marketValueUsd - a.marketValueUsd).slice(0, 5),
+    totalCost,
+    totalGain: totalValue - totalCost,
+    totalGainPercent: totalCost > 0 ? ((totalValue - totalCost) / totalCost) * 100 : 0,
+    totalValue,
+    ytdReturn: 11.4,
+  };
 }
 
-function Metric({
-  label,
-  note,
-  tone = "neutral",
-  value,
-}: {
-  label: string;
-  note: string;
-  tone?: "neutral" | "negative";
-  value: string;
-}) {
+function buildExposureRows(rows: HoldingRow[], totalValue: number): ExposureRow[] {
+  const exposure = new Map<string, ExposureRow>();
+  const etfs = rows.filter((row) => row.type === "ETF");
+
+  rows.filter((row) => row.type === "Stock").forEach((row) => {
+    exposure.set(row.symbol, {
+      company: row.name,
+      directPercent: row.weight,
+      directValue: row.marketValueUsd,
+      etfPercent: 0,
+      etfValue: 0,
+      sector: row.sector,
+      sourceEtfs: [],
+      symbol: row.symbol,
+      totalPercent: row.weight,
+    });
+  });
+
+  etfs.forEach((etf) => {
+    etfConstituents.filter((item) => item.etfSymbol === etf.symbol).forEach((item) => {
+      const current =
+        exposure.get(item.symbol) ??
+        {
+          company: item.company,
+          directPercent: 0,
+          directValue: 0,
+          etfPercent: 0,
+          etfValue: 0,
+          sector: item.sector,
+          sourceEtfs: [],
+          symbol: item.symbol,
+          totalPercent: 0,
+        };
+      current.etfValue += etf.marketValueUsd * (item.weight / 100);
+      current.etfPercent = totalValue > 0 ? (current.etfValue / totalValue) * 100 : 0;
+      current.totalPercent = current.directPercent + current.etfPercent;
+      current.sourceEtfs = Array.from(new Set([...current.sourceEtfs, etf.symbol]));
+      exposure.set(item.symbol, current);
+    });
+  });
+
+  return Array.from(exposure.values()).sort((a, b) => b.totalPercent - a.totalPercent);
+}
+
+function allocationBy<T extends keyof HoldingRow>(rows: HoldingRow[], key: T, total: number) {
+  const groups = new Map<string, number>();
+  rows.forEach((row) => groups.set(String(row[key]), (groups.get(String(row[key])) ?? 0) + row.marketValueUsd));
+  return Array.from(groups.entries())
+    .map(([label, value]) => ({ label, percent: total > 0 ? (value / total) * 100 : 0, value }))
+    .sort((a, b) => b.value - a.value);
+}
+
+function Dashboard({ analytics }: { analytics: ReturnType<typeof buildAnalytics> }) {
+  const concentration = analytics.exposureRows[0];
+
   return (
-    <article className="rounded-lg border border-neutral-300 bg-white p-4 shadow-sm">
-      <p className="text-xs font-bold uppercase tracking-[0.14em] text-neutral-500">{label}</p>
-      <p className={`mt-3 text-2xl font-black tabular-nums ${tone === "negative" ? "text-[#b42318]" : ""}`}>
-        {value}
-      </p>
-      <p className="mt-2 text-sm text-neutral-500">{note}</p>
+    <div className="grid gap-6">
+      <section className="grid gap-4 md:grid-cols-2 2xl:grid-cols-4">
+        <MetricCard label="Total portfolio value" value={usd(analytics.totalValue)} helper="Base currency USD" />
+        <MetricCard label="Daily change" value={`${usd(analytics.dailyChange)} (${pct(analytics.dailyChangePercent)})`} tone="positive" helper="Placeholder" />
+        <MetricCard label="YTD return" value={pct(analytics.ytdReturn)} tone="positive" helper="Placeholder" />
+        <MetricCard label="Unrealized gain/loss" value={`${usd(analytics.totalGain)} (${pct(analytics.totalGainPercent)})`} tone={analytics.totalGain >= 0 ? "positive" : "negative"} helper="Sample cost basis" />
+      </section>
+
+      <section className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
+        <SectionCard title="Allocation Snapshot">
+          <div className="grid gap-5 lg:grid-cols-2">
+            <AllocationBar label="Stocks" percent={(analytics.stockValue / analytics.totalValue) * 100} value={usd(analytics.stockValue)} />
+            <AllocationBar label="ETFs" percent={(analytics.etfValue / analytics.totalValue) * 100} value={usd(analytics.etfValue)} />
+            <AllocationList title="Sector allocation" items={analytics.sectorAllocation.slice(0, 6)} />
+            <AllocationList title="Geographic allocation" items={analytics.geographyAllocation.slice(0, 6)} />
+          </div>
+        </SectionCard>
+
+        <SectionCard title="Risk Monitor">
+          <div className="grid gap-4">
+            <div className="rounded-lg bg-slate-50 p-4">
+              <p className="text-sm font-bold text-slate-500">Concentration risk</p>
+              <p className="mt-2 text-2xl font-black">{concentration.symbol} at {pct(concentration.totalPercent)}</p>
+              <p className="mt-2 text-sm leading-6 text-slate-600">Largest company exposure includes direct holdings and ETF look-through.</p>
+            </div>
+            <AllocationList title="Currency exposure" items={analytics.currencyAllocation} />
+          </div>
+        </SectionCard>
+      </section>
+
+      <section className="grid gap-6 xl:grid-cols-2">
+        <SectionCard title="Top 5 Holdings">
+          <HoldingsTable rows={analytics.topHoldings} compact />
+        </SectionCard>
+        <SectionCard title="Top Company Exposures">
+          <ExposureTable rows={analytics.exposureRows.slice(0, 6)} compact />
+        </SectionCard>
+      </section>
+    </div>
+  );
+}
+
+function HoldingsPage({
+  filter,
+  onFilterChange,
+  rows,
+}: {
+  filter: "All" | AssetType;
+  onFilterChange: (filter: "All" | AssetType) => void;
+  rows: HoldingRow[];
+  totalValue: number;
+}) {
+  const visibleRows = filter === "All" ? rows : rows.filter((row) => row.type === filter);
+
+  return (
+    <div className="grid gap-5">
+      <SectionCard
+        title="Holdings"
+        action={
+          <div className="flex gap-2">
+            {(["All", "Stock", "ETF"] as const).map((item) => (
+              <button
+                className={`rounded-md border px-3 py-1.5 text-sm font-bold ${filter === item ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300 bg-white text-slate-600"}`}
+                key={item}
+                onClick={() => onFilterChange(item)}
+                type="button"
+              >
+                {item === "Stock" ? "Stocks" : item === "ETF" ? "ETFs" : "All"}
+              </button>
+            ))}
+          </div>
+        }
+      >
+        <HoldingsTable rows={visibleRows} />
+      </SectionCard>
+    </div>
+  );
+}
+
+function ExposurePage({ exposureRows }: { exposureRows: ExposureRow[] }) {
+  return (
+    <SectionCard title="ETF Look-through Exposure">
+      <ExposureTable rows={exposureRows} />
+    </SectionCard>
+  );
+}
+
+function NewsPage({ exposureRows }: { exposureRows: ExposureRow[] }) {
+  const grouped = exposureRows.slice(0, 8).map((exposure) => ({
+    exposure,
+    items: newsItems.filter((item) => item.relatedTickers.includes(exposure.symbol) || item.symbol === exposure.symbol),
+  }));
+
+  return (
+    <div className="grid gap-5">
+      {grouped.map(({ exposure, items }) => (
+        <SectionCard key={exposure.symbol} title={`${exposure.company} (${exposure.symbol})`}>
+          <div className="grid gap-3 lg:grid-cols-2">
+            {(items.length ? items : [null]).map((item, index) =>
+              item ? <NewsCard item={item} key={item.title} /> : <EmptyNewsCard key={index} symbol={exposure.symbol} />,
+            )}
+          </div>
+        </SectionCard>
+      ))}
+    </div>
+  );
+}
+
+function AIReviewPage({ analytics }: { analytics: ReturnType<typeof buildAnalytics> }) {
+  const topExposure = analytics.exposureRows[0];
+  const semis = analytics.exposureRows.filter((row) => row.sector === "Semiconductors").reduce((sum, row) => sum + row.totalPercent, 0);
+
+  return (
+    <div className="grid gap-6 xl:grid-cols-2">
+      <SectionCard title="Portfolio Strengths">
+        <InsightList
+          items={[
+            "ETF allocation provides broad market coverage and reduces single-security dependency.",
+            "The portfolio has exposure across technology, semiconductors, financials, consumer staples, and broad index funds.",
+            "Multiple currencies and regions reduce pure US-dollar single-market dependency.",
+          ]}
+        />
+      </SectionCard>
+      <SectionCard title="Key Risks">
+        <InsightList
+          items={[
+            `${topExposure.symbol} is the largest company-level exposure at ${pct(topExposure.totalPercent)} after ETF look-through.`,
+            `Semiconductor-related exposure is approximately ${pct(semis)}, which may amplify AI hardware cycle volatility.`,
+            "Broad ETFs overlap with direct mega-cap technology positions, creating hidden concentration.",
+          ]}
+        />
+      </SectionCard>
+      <SectionCard title="Diversification Gaps">
+        <InsightList
+          items={[
+            "Defensive sectors are present but smaller than growth and technology-linked exposures.",
+            "Bond, cash, and alternative asset allocations are not represented in this equity-only view.",
+            "Emerging markets exposure comes mostly through one ETF sample position.",
+          ]}
+        />
+      </SectionCard>
+      <SectionCard title="Suggested Review Actions">
+        <InsightList
+          items={[
+            "Define target weights for the top five company exposures before considering new buys.",
+            "Review whether direct stock positions duplicate ETF exposures more than intended.",
+            "Compare unrealized gains with tax impact before trimming concentrated winners.",
+            "Questions to consider: What is my max single-company exposure? What drawdown can I tolerate? Am I adding because of price, fundamentals, or momentum?",
+          ]}
+        />
+      </SectionCard>
+    </div>
+  );
+}
+
+function HeaderPill({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-2">
+      <p className="text-xs text-slate-500">{label}</p>
+      <p className="mt-1 text-sm text-slate-950">{value}</p>
+    </div>
+  );
+}
+
+function MetricCard({ helper, label, tone = "neutral", value }: { helper: string; label: string; tone?: "neutral" | "positive" | "negative"; value: string }) {
+  const toneClass = tone === "positive" ? "text-emerald-700" : tone === "negative" ? "text-rose-700" : "text-slate-950";
+  return (
+    <article className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+      <p className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">{label}</p>
+      <p className={`mt-3 text-2xl font-black tabular-nums ${toneClass}`}>{value}</p>
+      <p className="mt-2 text-sm text-slate-500">{helper}</p>
     </article>
   );
 }
 
-function Panel({ children, title }: { children: React.ReactNode; title: string }) {
+function SectionCard({ action, children, title }: { action?: React.ReactNode; children: React.ReactNode; title: string }) {
   return (
-    <section className="rounded-lg border border-neutral-300 bg-white shadow-sm">
-      <div className="border-b border-neutral-200 p-4">
-        <h2 className="text-lg font-black">{title}</h2>
+    <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
+      <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+        <h3 className="text-lg font-black">{title}</h3>
+        {action}
       </div>
-      <div className="p-4">{children}</div>
+      <div className="p-5">{children}</div>
     </section>
   );
 }
 
-function Table({
-  headers,
-  renderCell,
-  rows,
-}: {
-  headers: string[];
-  renderCell?: (cell: string, rowIndex: number, cellIndex: number) => React.ReactNode;
-  rows: string[][];
-}) {
+function HoldingsTable({ compact = false, rows }: { compact?: boolean; rows: HoldingRow[] }) {
+  const displayRows = compact ? rows.slice(0, 5) : rows;
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[860px] border-collapse text-sm">
-        <thead className="bg-neutral-100 text-left text-xs uppercase tracking-[0.12em] text-neutral-500">
+      <table className="w-full min-w-[980px] border-collapse text-sm">
+        <thead className="bg-slate-50 text-left text-xs uppercase tracking-[0.12em] text-slate-500">
           <tr>
-            {headers.map((header) => (
-              <th className="px-4 py-3" key={header}>
-                {header}
-              </th>
+            {["Ticker", "Name", "Asset type", "Quantity", "Average cost", "Market price", "Market value", "Weight", "Unrealized G/L", "Currency", "Sector"].map((header) => (
+              <th className="px-3 py-3" key={header}>{header}</th>
             ))}
           </tr>
         </thead>
         <tbody>
-          {rows.map((row, rowIndex) => (
-            <tr className="border-t border-neutral-200 hover:bg-neutral-50" key={`${row[0]}-${rowIndex}`}>
-              {row.map((cell, cellIndex) => (
-                <td className={`px-4 py-4 ${cellIndex > 2 ? "tabular-nums" : ""}`} key={`${cell}-${cellIndex}`}>
-                  {renderCell ? renderCell(cell, rowIndex, cellIndex) : cell}
-                </td>
-              ))}
+          {displayRows.map((row) => (
+            <tr className="border-t border-slate-100 hover:bg-slate-50" key={row.symbol}>
+              <td className="px-3 py-3 font-black">{row.symbol}</td>
+              <td className="px-3 py-3">{row.name}</td>
+              <td className="px-3 py-3">{row.type}</td>
+              <td className="px-3 py-3 tabular-nums">{row.quantity.toLocaleString("en-US")}</td>
+              <td className="px-3 py-3 tabular-nums">{usd(row.averageCost * fxToUsd[row.currency])}</td>
+              <td className="px-3 py-3 tabular-nums">{usd(row.marketPrice * fxToUsd[row.currency])}</td>
+              <td className="px-3 py-3 font-bold tabular-nums">{usd(row.marketValueUsd)}</td>
+              <td className="px-3 py-3 tabular-nums">{pct(row.weight)}</td>
+              <td className={`px-3 py-3 font-bold tabular-nums ${row.unrealizedGainUsd >= 0 ? "text-emerald-700" : "text-rose-700"}`}>
+                {usd(row.unrealizedGainUsd)} / {pct(row.unrealizedGainPercent)}
+              </td>
+              <td className="px-3 py-3">{row.currency}</td>
+              <td className="px-3 py-3">{row.sector}</td>
             </tr>
           ))}
         </tbody>
@@ -1023,75 +509,96 @@ function Table({
   );
 }
 
-function Bar({ label, percent, value }: { label: string; percent: number; value: string }) {
+function ExposureTable({ compact = false, rows }: { compact?: boolean; rows: ExposureRow[] }) {
+  const displayRows = compact ? rows.slice(0, 6) : rows;
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[940px] border-collapse text-sm">
+        <thead className="bg-slate-50 text-left text-xs uppercase tracking-[0.12em] text-slate-500">
+          <tr>
+            {["Company", "Ticker", "Direct %", "ETF %", "Total %", "Direct value", "ETF value", "Source ETFs", "Sector"].map((header) => (
+              <th className="px-3 py-3" key={header}>{header}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {displayRows.map((row) => (
+            <tr className="border-t border-slate-100 hover:bg-slate-50" key={row.symbol}>
+              <td className="px-3 py-3 font-bold">{row.company}</td>
+              <td className="px-3 py-3 font-black">{row.symbol}</td>
+              <td className="px-3 py-3 tabular-nums">{pct(row.directPercent)}</td>
+              <td className="px-3 py-3 tabular-nums">{pct(row.etfPercent)}</td>
+              <td className="px-3 py-3 font-black tabular-nums">{pct(row.totalPercent)}</td>
+              <td className="px-3 py-3 tabular-nums">{usd(row.directValue)}</td>
+              <td className="px-3 py-3 tabular-nums">{usd(row.etfValue)}</td>
+              <td className="px-3 py-3">{row.sourceEtfs.join(", ") || "-"}</td>
+              <td className="px-3 py-3">{row.sector}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function AllocationList({ items, title }: { items: { label: string; percent: number; value: number }[]; title: string }) {
+  return (
+    <div>
+      <p className="mb-3 text-sm font-black text-slate-700">{title}</p>
+      <div className="grid gap-3">
+        {items.map((item) => (
+          <AllocationBar key={item.label} label={item.label} percent={item.percent} value={usd(item.value)} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function AllocationBar({ label, percent, value }: { label: string; percent: number; value: string }) {
   return (
     <div>
       <div className="flex items-center justify-between gap-3 text-sm">
-        <span className="font-bold">{label}</span>
-        <span className="shrink-0 tabular-nums text-neutral-500">{value}</span>
+        <span className="font-bold text-slate-700">{label}</span>
+        <span className="shrink-0 tabular-nums text-slate-500">{value} / {pct(percent)}</span>
       </div>
-      <div className="mt-2 h-2 rounded bg-neutral-200">
-        <div className="h-2 rounded bg-[#4f6f52]" style={{ width: `${Math.min(Math.max(percent, 0), 100)}%` }} />
-      </div>
-    </div>
-  );
-}
-
-function Badge({ children }: { children: React.ReactNode }) {
-  return <span className="rounded-md border border-neutral-300 bg-white px-3 py-2">{children}</span>;
-}
-
-function Input({
-  label,
-  onChange,
-  type = "text",
-  value,
-}: {
-  label: string;
-  onChange: (value: string) => void;
-  type?: "text" | "number";
-  value: string;
-}) {
-  return (
-    <label className="grid gap-1 text-sm font-bold">
-      {label}
-      <input
-        className="h-10 rounded border border-neutral-300 bg-white px-3"
-        min={type === "number" ? "0" : undefined}
-        onChange={(event) => onChange(event.target.value)}
-        step={type === "number" ? "0.01" : undefined}
-        type={type}
-        value={value}
-      />
-    </label>
-  );
-}
-
-function ReadOnlyField({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="grid gap-1 text-sm font-bold">
-      {label}
-      <div className="flex min-h-10 items-center rounded border border-neutral-300 bg-neutral-100 px-3 text-sm text-neutral-700">
-        {value}
+      <div className="mt-2 h-2 rounded-full bg-slate-100">
+        <div className="h-2 rounded-full bg-emerald-500" style={{ width: `${Math.min(Math.max(percent, 0), 100)}%` }} />
       </div>
     </div>
   );
 }
 
-function FilterPill({ label, value }: { label: string; value: string }) {
+function NewsCard({ item }: { item: NewsItem }) {
+  const colors: Record<Impact, string> = {
+    Negative: "bg-rose-50 text-rose-700",
+    Neutral: "bg-slate-100 text-slate-700",
+    Positive: "bg-emerald-50 text-emerald-700",
+  };
   return (
-    <div className="rounded-md bg-neutral-100 p-3">
-      <p className="font-black">{label}</p>
-      <p className="mt-1 text-neutral-600">{value}</p>
-    </div>
-  );
-}
-
-function ReviewItem({ label, text }: { label: string; text: string }) {
-  return (
-    <article className="rounded-md border border-neutral-200 bg-neutral-50 p-4">
-      <p className="text-sm font-black text-[#42614a]">{label}</p>
-      <p className="mt-2 text-sm leading-6 text-neutral-700">{text}</p>
+    <article className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-[0.12em] text-slate-500">{item.source} / {item.date}</p>
+          <h4 className="mt-2 text-base font-black">{item.title}</h4>
+        </div>
+        <span className={`rounded px-2 py-1 text-xs font-black ${colors[item.impact]}`}>{item.impact}</span>
+      </div>
+      <p className="mt-3 text-sm leading-6 text-slate-600">{item.summary}</p>
+      <p className="mt-3 text-xs font-bold text-slate-500">Related: {item.relatedTickers.join(", ")}</p>
     </article>
+  );
+}
+
+function EmptyNewsCard({ symbol }: { symbol: string }) {
+  return <div className="rounded-lg border border-dashed border-slate-200 p-4 text-sm text-slate-500">No mock news currently assigned to {symbol}.</div>;
+}
+
+function InsightList({ items }: { items: string[] }) {
+  return (
+    <ul className="grid gap-3 text-sm leading-6 text-slate-700">
+      {items.map((item) => (
+        <li className="rounded-lg bg-slate-50 p-4" key={item}>{item}</li>
+      ))}
+    </ul>
   );
 }
